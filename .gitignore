@@ -1,1 +1,19 @@
+# Secrets / local config
 .env
+
+# Build artifacts
+bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Logs (we log to stdout, but just in case)
+*.log
+
+# IDE
+.idea/
+.vscode/
+
+# macOS
+.DS_Store

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -8,12 +9,7 @@ import (
 	"github.com/ilpaka/hitalent/internal/service"
 )
 
-// ----------------------------------------------------------------------------
-// Date — JSON формат YYYY-MM-DD для hired_at.
-//
-// time.Time по умолчанию (анмаршалится в RFC3339) не подходит для DATE-поля БД.
-// ----------------------------------------------------------------------------
-
+// Date - формат YYYY-MM-DD без времени (под колонку hired_at DATE)
 type Date time.Time
 
 const dateLayout = "2006-01-02"
@@ -24,8 +20,11 @@ func (d Date) MarshalJSON() ([]byte, error) {
 
 func (d *Date) UnmarshalJSON(data []byte) error {
 	s := strings.Trim(string(data), `"`)
-	if s == "" || s == "null" {
+	if s == "null" {
 		return nil
+	}
+	if s == "" {
+		return errors.New("empty string is not a valid date, use null or omit the field")
 	}
 	t, err := time.Parse(dateLayout, s)
 	if err != nil {
@@ -34,10 +33,6 @@ func (d *Date) UnmarshalJSON(data []byte) error {
 	*d = Date(t)
 	return nil
 }
-
-// ----------------------------------------------------------------------------
-// Request DTO
-// ----------------------------------------------------------------------------
 
 type DepartmentCreateRequest struct {
 	Name     string `json:"name"`
@@ -54,10 +49,6 @@ type EmployeeCreateRequest struct {
 	Position string `json:"position"`
 	HiredAt  *Date  `json:"hired_at,omitempty"`
 }
-
-// ----------------------------------------------------------------------------
-// Response DTO
-// ----------------------------------------------------------------------------
 
 type DepartmentResponse struct {
 	ID        int64     `json:"id"`
@@ -100,15 +91,7 @@ func employeeToResponse(e repository.Employee) EmployeeResponse {
 	}
 }
 
-// DepartmentTreeResponse — иерархический ответ GET /departments/{id}.
-//
-// Employees сериализуется так:
-//
-//	include_employees=false  → "employees": null
-//	include_employees=true   → "employees": [] или [...] (всегда массив)
-//
-// Это даёт явный сигнал клиенту: null = "не запрашивали", [] = "запросили, пусто".
-// Children — всегда массив (возможно пустой).
+// employees: null если include_employees=false, [] если запрашивали но пусто
 type DepartmentTreeResponse struct {
 	Department DepartmentResponse       `json:"department"`
 	Employees  []EmployeeResponse       `json:"employees"`

@@ -10,9 +10,9 @@ import (
 )
 
 type Config struct {
-	DBDsn string
-	HTTPAddr string
-	LogLevel string
+	DBDsn           string
+	HTTPAddr        string
+	LogLevel        string
 	ShutdownTimeout time.Duration
 }
 

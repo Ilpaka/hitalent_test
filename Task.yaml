@@ -1,13 +1,13 @@
 Тестовое задание: API организационной структуры
 Модели
-Department — подразделение
+Department - подразделение
 id: int
 name: str (не пустой)
 parent_id: int | null (FK на Department, позволяет строить дерево)
 created_at: datetime
 
 
-Employee — сотрудник
+Employee - сотрудник
 id: int
 department_id: int (FK на Department)
 full_name: str (не пустой)
@@ -16,8 +16,8 @@ hired_at: date | null (опционально)
 created_at: datetime
 
 Связи
-Department 1—N Employee
-Department 1—N Department (самоссылка через parent_id)
+Department 1-N Employee
+Department 1-N Department (самоссылка через parent_id)
 
 Методы API
 1) Создать подразделение
@@ -39,7 +39,7 @@ Response: созданный сотрудник
 3) Получить подразделение (детали + сотрудники + поддерево)
 GET /departments/{id}
 Query:
-depth: int (по умолчанию 1, максимум 5) — глубина вложенных подразделений в ответе
+depth: int (по умолчанию 1, максимум 5) - глубина вложенных подразделений в ответе
 include_employees: bool (по умолчанию true)
 
 
@@ -59,8 +59,8 @@ Response: обновлённое подразделение
 DELETE /departments/{id}
 Query:
 mode: str (cascade | reassign)
-cascade — удалить подразделение, всех сотрудников и все дочерние подразделения
-reassign — удалить подразделение, а сотрудников перевести в reassign_to_department_id
+cascade - удалить подразделение, всех сотрудников и все дочерние подразделения
+reassign - удалить подразделение, а сотрудников перевести в reassign_to_department_id
 reassign_to_department_id: int (обязателен, если mode=reassign)
 Response: 204 No Content (или json-статус)
 
@@ -78,7 +78,7 @@ full_name:
 position:
 не пустой, длина 1..200
 Нельзя сделать подразделение родителем самого себя.
-Нельзя создать цикл в дереве (например, переместить департамент внутрь своего поддерева) — возвращать 409 Conflict (или 400).
+Нельзя создать цикл в дереве (например, переместить департамент внутрь своего поддерева) - возвращать 409 Conflict (или 400).
 
 
 GET /departments/{id} должен корректно отдавать дерево до depth

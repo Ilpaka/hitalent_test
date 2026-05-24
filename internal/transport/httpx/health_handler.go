@@ -8,7 +8,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// HealthHandler — простой /healthz с проверкой подключения к БД.
 type HealthHandler struct {
 	db *gorm.DB
 }
@@ -17,7 +16,7 @@ func NewHealthHandler(db *gorm.DB) *HealthHandler {
 	return &HealthHandler{db: db}
 }
 
-// Handle отвечает 200 если БД отвечает на Ping за 1 сек, иначе 503.
+// ping БД с таймаутом 1с - иначе зависший pg положит сам healthcheck
 func (h *HealthHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 1*time.Second)
 	defer cancel()

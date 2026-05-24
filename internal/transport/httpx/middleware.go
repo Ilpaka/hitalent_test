@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-// ----------------------------------------------------------------------------
-// Context keys
-// ----------------------------------------------------------------------------
-
 type ctxLoggerKey struct{}
 type ctxRequestIDKey struct{}
 
@@ -31,10 +27,7 @@ func requestIDFromCtx(ctx context.Context) string {
 	return ""
 }
 
-// ----------------------------------------------------------------------------
-// statusWriter — захватывает HTTP-статус для логирования
-// ----------------------------------------------------------------------------
-
+// statusWriter перехватывает код ответа чтобы logger middleware смог его залогировать
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -55,12 +48,7 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// ----------------------------------------------------------------------------
-// Middleware
-// ----------------------------------------------------------------------------
-
-// recoverMiddleware ловит panic, логирует stack trace, возвращает 500.
-// Внешний middleware — чтобы перехватывать panic из всех остальных слоёв.
+// recover должен быть самым внешним, чтобы ловить panic из остальных middleware
 func recoverMiddleware(base *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +62,7 @@ func recoverMiddleware(base *slog.Logger) func(http.Handler) http.Handler {
 						slog.Any("panic", rec),
 						slog.String("stack", string(debug.Stack())),
 					)
-					// Если уже что-то писали — не сможем поменять статус, но хотя бы залогируем.
+					// Если хедеры уже отданы - статус не поменяешь, но хотя бы запишем тело
 					writeJSON(w, http.StatusInternalServerError, ErrorResponse{
 						Error: ErrorDetail{Code: codeInternalError, Message: "internal server error"},
 					})
@@ -85,10 +73,6 @@ func recoverMiddleware(base *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// loggerMiddleware:
-//   - генерирует/принимает X-Request-Id
-//   - кладёт логгер с request_id в контекст (доступен через loggerFromCtx)
-//   - логирует request/response с длительностью и статусом
 func loggerMiddleware(base *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,8 +105,7 @@ func loggerMiddleware(base *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// bodyLimitMiddleware ограничивает размер тела запроса.
-// Без неё клиент может прислать гигабайтный body и съесть всю память.
+// MaxBytesReader не только режет чтение - ещё и заставляет следующий Decode упасть с ошибкой
 func bodyLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -132,8 +115,7 @@ func bodyLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 	}
 }
 
-// newRequestID — 16-символьный hex (8 байт энтропии).
-// Не UUID, чтобы не тянуть зависимость; для трейсинга в логах достаточно.
+// 8 байт hex - для трейсинга в логах хватает, UUID-зависимость не тянем
 func newRequestID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])

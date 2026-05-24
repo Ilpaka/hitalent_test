@@ -10,28 +10,15 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Department — модель таблицы departments.
-// NOT NULL constraints живут в БД (см. миграцию).
-// ParentID — указатель, потому что для root это NULL.
 type Department struct {
-	ID        int64     `gorm:"primaryKey;column:id"`
-	Name      string    `gorm:"column:name"`
-	ParentID  *int64    `gorm:"column:parent_id"`
-	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
+	ID        int64 `gorm:"primaryKey"`
+	Name      string
+	ParentID  *int64
+	CreatedAt time.Time
 }
 
-func (Department) TableName() string {
-	return "departments"
-}
+func (Department) TableName() string { return "departments" }
 
-// SubtreeNode — строка результата recursive CTE: department + его глубина в поддереве.
-// Depth=1 для корня запроса.
-type SubtreeNode struct {
-	Department
-	Depth int `gorm:"column:depth"`
-}
-
-// DepartmentRepository — контракт для работы с departments.
 type DepartmentRepository interface {
 	Create(ctx context.Context, d *Department) error
 	Get(ctx context.Context, id int64) (*Department, error)
@@ -41,6 +28,12 @@ type DepartmentRepository interface {
 	IsDescendant(ctx context.Context, ancestorID, candidateID int64) (bool, error)
 	HasChildren(ctx context.Context, id int64) (bool, error)
 	GetSubtree(ctx context.Context, rootID int64, depth int) ([]SubtreeNode, error)
+}
+
+// строка из recursive CTE: department + уровень в поддереве
+type SubtreeNode struct {
+	Department
+	Depth int
 }
 
 type departmentRepo struct {
@@ -63,72 +56,44 @@ func (r *departmentRepo) Create(ctx context.Context, d *Department) error {
 
 func (r *departmentRepo) Get(ctx context.Context, id int64) (*Department, error) {
 	var d Department
-	if err := dbFromCtx(ctx, r.db).First(&d, id).Error; err != nil {
+	err := dbFromCtx(ctx, r.db).First(&d, id).Error
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrNotFound
+		}
+		if mapped := mapPgError(err); mapped != nil {
+			return nil, mapped
 		}
 		return nil, fmt.Errorf("repository.Get: %w", err)
 	}
 	return &d, nil
 }
 
-// GetForUpdate — SELECT ... FOR UPDATE на указанные id'шники.
-//
-// Дедуплицирует ids, чтобы [1,1,2] не ловило ложный ErrNotFound.
-// Сортирует по id ASC — anti-deadlock при блокировке нескольких строк
-// в параллельных транзакциях (см. план Шага 2.3).
+// SELECT ... FOR UPDATE. Order по id чтобы не словить deadlock на пересекающихся локах
 func (r *departmentRepo) GetForUpdate(ctx context.Context, ids []int64) ([]Department, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
-	unique := dedupeIDs(ids)
-
 	var res []Department
 	q := dbFromCtx(ctx, r.db).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id IN ?", unique).
+		Where("id IN ?", ids).
 		Order("id ASC").
 		Find(&res)
 	if q.Error != nil {
 		return nil, fmt.Errorf("repository.GetForUpdate: %w", q.Error)
 	}
-	if len(res) != len(unique) {
+	if len(res) != len(ids) {
 		return nil, ErrNotFound
 	}
 	return res, nil
 }
 
-func dedupeIDs(ids []int64) []int64 {
-	seen := make(map[int64]struct{}, len(ids))
-	out := make([]int64, 0, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
-}
-
-// Update обновляет name и/или parent_id.
-//
-//   - name == nil — не трогаем name
-//   - parentID == nil — не трогаем parent_id
-//   - parentID != nil && parentID.Set && parentID.Value == nil — SET parent_id = NULL
-//   - parentID != nil && parentID.Set && parentID.Value != nil — SET parent_id = *Value
-//
-// Используем map (а не структуру), потому что GORM .Updates(struct) игнорирует
-// zero-values, а для нас "SET ... = NULL" — валидная операция.
 func (r *departmentRepo) Update(ctx context.Context, id int64, name *string, parentID *Nullable[int64]) error {
+	// map а не struct: со struct GORM игнорит zero-values, а нам нужно уметь
+	// явно ставить parent_id = NULL
 	updates := map[string]any{}
 	if name != nil {
 		updates["name"] = *name
 	}
 	if parentID != nil && parentID.Set {
-		// defensive: разыменовываем явно, чтобы не полагаться на корректную
-		// обработку типизированного nil-указателя в map[string]any
 		if parentID.Value == nil {
 			updates["parent_id"] = nil
 		} else {
@@ -139,10 +104,7 @@ func (r *departmentRepo) Update(ctx context.Context, id int64, name *string, par
 		return nil
 	}
 
-	q := dbFromCtx(ctx, r.db).
-		Model(&Department{}).
-		Where("id = ?", id).
-		Updates(updates)
+	q := dbFromCtx(ctx, r.db).Model(&Department{}).Where("id = ?", id).Updates(updates)
 	if q.Error != nil {
 		if mapped := mapPgError(q.Error); mapped != nil {
 			return mapped
@@ -166,60 +128,52 @@ func (r *departmentRepo) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-// IsDescendant возвращает true если candidateID находится в поддереве ancestorID.
-//
-// Корень субдерева — сам ancestorID, поэтому IsDescendant(x, x) → true
-// (нужно для cycle-check: переместить ноду саму под себя = цикл).
+// true если candidateID лежит в поддереве ancestorID (корень считается своим же потомком)
 func (r *departmentRepo) IsDescendant(ctx context.Context, ancestorID, candidateID int64) (bool, error) {
-	const sql = `
+	const q = `
 WITH RECURSIVE subtree AS (
-    SELECT id FROM departments WHERE id = ?
-    UNION ALL
-    SELECT d.id
-    FROM departments d
-    JOIN subtree s ON d.parent_id = s.id
+	SELECT id FROM departments WHERE id = ?
+	UNION ALL
+	SELECT d.id FROM departments d
+	JOIN subtree s ON d.parent_id = s.id
 )
 SELECT EXISTS (SELECT 1 FROM subtree WHERE id = ?)`
-
 	var exists bool
-	if err := dbFromCtx(ctx, r.db).Raw(sql, ancestorID, candidateID).Scan(&exists).Error; err != nil {
+	if err := dbFromCtx(ctx, r.db).Raw(q, ancestorID, candidateID).Scan(&exists).Error; err != nil {
 		return false, fmt.Errorf("repository.IsDescendant: %w", err)
 	}
 	return exists, nil
 }
 
-// HasChildren — есть ли у department хотя бы один дочерний.
-// Через EXISTS, чтобы Postgres остановился на первой найденной строке.
 func (r *departmentRepo) HasChildren(ctx context.Context, id int64) (bool, error) {
-	var exists bool
-	if err := dbFromCtx(ctx, r.db).
-		Raw("SELECT EXISTS(SELECT 1 FROM departments WHERE parent_id = ?)", id).
-		Scan(&exists).Error; err != nil {
-		return false, fmt.Errorf("repository.HasChildren: %w", err)
+	var dummy int
+	q := dbFromCtx(ctx, r.db).
+		Model(&Department{}).
+		Select("1").
+		Where("parent_id = ?", id).
+		Limit(1).
+		Scan(&dummy)
+	if q.Error != nil {
+		return false, fmt.Errorf("repository.HasChildren: %w", q.Error)
 	}
-	return exists, nil
+	return q.RowsAffected > 0, nil
 }
 
-// GetSubtree возвращает плоский список department'ов в поддереве rootID,
-// ограниченный глубиной (depth=1 — только корень).
-//
-// Порядок — ORDER BY depth, id — детерминированный, для предсказуемой
-// сборки дерева в service и для тестов.
+// плоский список узлов до depth (depth=1 - только корень), сборку дерева делает service
 func (r *departmentRepo) GetSubtree(ctx context.Context, rootID int64, depth int) ([]SubtreeNode, error) {
-	const sql = `
+	const q = `
 WITH RECURSIVE subtree AS (
-    SELECT id, name, parent_id, created_at, 1 AS depth
-    FROM departments WHERE id = ?
-    UNION ALL
-    SELECT d.id, d.name, d.parent_id, d.created_at, s.depth + 1
-    FROM departments d
-    JOIN subtree s ON d.parent_id = s.id
-    WHERE s.depth < ?
+	SELECT id, name, parent_id, created_at, 1 AS depth
+	FROM departments WHERE id = ?
+	UNION ALL
+	SELECT d.id, d.name, d.parent_id, d.created_at, s.depth + 1
+	FROM departments d
+	JOIN subtree s ON d.parent_id = s.id
+	WHERE s.depth < ?
 )
 SELECT id, name, parent_id, created_at, depth FROM subtree ORDER BY depth, id`
-
 	var nodes []SubtreeNode
-	if err := dbFromCtx(ctx, r.db).Raw(sql, rootID, depth).Scan(&nodes).Error; err != nil {
+	if err := dbFromCtx(ctx, r.db).Raw(q, rootID, depth).Scan(&nodes).Error; err != nil {
 		return nil, fmt.Errorf("repository.GetSubtree: %w", err)
 	}
 	return nodes, nil

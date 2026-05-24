@@ -9,14 +9,14 @@ import (
 	"github.com/ilpaka/hitalent/internal/repository"
 )
 
-
+// DepartmentTree - иерархический ответ на GET.
+// Children через указатели, чтобы при сборке снизу вверх правки видел родитель.
 type DepartmentTree struct {
 	Department repository.Department
 	Employees  []repository.Employee
 	Children   []*DepartmentTree
 }
 
-// DeleteMode — режим DELETE /departments/{id}.
 type DeleteMode string
 
 const (
@@ -24,19 +24,16 @@ const (
 	DeleteReassign DeleteMode = "reassign"
 )
 
-// DeleteOpts — параметры удаления
 type DeleteOpts struct {
 	Mode     DeleteMode
-	TargetID *int64 // обязателен при Mode == DeleteReassign
+	TargetID *int64
 }
 
-// Лимиты для GET depth
 const (
 	DefaultGetDepth = 1
 	MaxGetDepth     = 5
 )
 
-// Опции сортировки employees в GET
 const (
 	EmployeeSortByCreated  = "created_at"
 	EmployeeSortByFullName = "full_name"
@@ -45,14 +42,14 @@ const (
 type DepartmentService struct {
 	deptRepo repository.DepartmentRepository
 	empRepo  repository.EmployeeRepository
-	txMgr    *repository.TxManager
+	txMgr    Transactor
 	logger   *slog.Logger
 }
 
 func NewDepartmentService(
 	deptRepo repository.DepartmentRepository,
 	empRepo repository.EmployeeRepository,
-	txMgr *repository.TxManager,
+	txMgr Transactor,
 	logger *slog.Logger,
 ) *DepartmentService {
 	return &DepartmentService{
@@ -63,11 +60,6 @@ func NewDepartmentService(
 	}
 }
 
-// Create создаёт новое подразделение.
-// Бизнес-правила:
-// - name тримится, длина 1..200 рун
-// - parentID (если задан) должен существовать
-// - дубликат имени в пределах одного parent -> ErrConflict
 func (s *DepartmentService) Create(ctx context.Context, name string, parentID *int64) (*repository.Department, error) {
 	name, err := validateName("name", name)
 	if err != nil {
@@ -90,11 +82,6 @@ func (s *DepartmentService) Create(ctx context.Context, name string, parentID *i
 	return d, nil
 }
 
-// Get возвращает дерево подразделений до заданной глубины.
-// - depth клампится в [1..MaxGetDepth]
-// - если root не существует → ErrNotFound
-// - includeEmployees=true -> одним пакетным запросом грузим всех сотрудников; 
-// для всего subtree и распихиваем по узлам
 func (s *DepartmentService) Get(
 	ctx context.Context,
 	id int64,
@@ -104,7 +91,9 @@ func (s *DepartmentService) Get(
 ) (*DepartmentTree, error) {
 	depth = clampDepth(depth)
 
-	nodes, err := s.deptRepo.GetSubtree(ctx, id, depth)
+	// в repo depth — это число уровней в выборке (включая корень).
+	// в API depth — глубина вложенных детей под корнем, поэтому +1.
+	nodes, err := s.deptRepo.GetSubtree(ctx, id, depth+1)
 	if err != nil {
 		return nil, fmt.Errorf("service.Get: %w", err)
 	}
@@ -112,6 +101,7 @@ func (s *DepartmentService) Get(
 		return nil, repository.ErrNotFound
 	}
 
+	// employees грузим одним batch-запросом для всех узлов поддерева
 	var employeesByDept map[int64][]repository.Employee
 	if includeEmployees {
 		ids := make([]int64, 0, len(nodes))
@@ -131,6 +121,15 @@ func (s *DepartmentService) Get(
 	return buildTree(nodes, employeesByDept, includeEmployees), nil
 }
 
+// GetByID — плоский Department без поддерева и сотрудников (для PATCH-ответа)
+func (s *DepartmentService) GetByID(ctx context.Context, id int64) (*repository.Department, error) {
+	d, err := s.deptRepo.Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("service.GetByID: %w", err)
+	}
+	return d, nil
+}
+
 func clampDepth(d int) int {
 	if d < 1 {
 		return DefaultGetDepth
@@ -141,7 +140,7 @@ func clampDepth(d int) int {
 	return d
 }
 
-// buildTree собирает дерево из плоского списка nodes, упорядоченного
+// nodes отсортированы по depth ASC, поэтому родитель уже в byID к моменту встречи ребёнка
 func buildTree(
 	nodes []repository.SubtreeNode,
 	emps map[int64][]repository.Employee,
@@ -153,7 +152,7 @@ func buildTree(
 	for _, n := range nodes {
 		node := &DepartmentTree{
 			Department: n.Department,
-			Children:   []*DepartmentTree{},
+			Children:   []*DepartmentTree{}, // не nil чтоб в JSON был []
 		}
 		if withEmployees {
 			if e, ok := emps[n.ID]; ok {
@@ -181,7 +180,6 @@ func buildTree(
 	return root
 }
 
-// Update меняет name и/или parent_id.
 func (s *DepartmentService) Update(
 	ctx context.Context,
 	id int64,
@@ -198,6 +196,7 @@ func (s *DepartmentService) Update(
 
 	movingParent := parentID != nil && parentID.Set
 
+	// только rename - без транзакции и cycle check
 	if !movingParent {
 		if name == nil {
 			return nil
@@ -218,12 +217,14 @@ func (s *DepartmentService) Update(
 			ids = append(ids, *parentID.Value)
 		}
 
-		// FOR UPDATE на обоих узлах (id asc — anti-deadlock).
-		// GetForUpdate вернёт ErrNotFound если какого-то id не существует —
+		// FOR UPDATE на двух узлах. Без второго лока возможен race:
+		// T1 двигает A под B, T2 двигает B под A - обе видят свой snapshot
+		// как валидный и коммитят цикл.
 		if _, err := s.deptRepo.GetForUpdate(ctx, ids); err != nil {
 			return fmt.Errorf("service.Update: lock: %w", err)
 		}
 
+		// new parent = NULL → станет root, цикла быть не может
 		if parentID.Value != nil {
 			isDesc, err := s.deptRepo.IsDescendant(ctx, id, *parentID.Value)
 			if err != nil {
@@ -241,12 +242,8 @@ func (s *DepartmentService) Update(
 	})
 }
 
-// Delete удаляет подразделение в одном из двух режимов.
-//
-// cascade  — удаление вместе с поддеревом и всеми сотрудниками (ON DELETE CASCADE в БД).
-// reassign — переводит сотрудников в target и удаляет подразделение.
-//            Если у удаляемого есть дочерние — 409 (по нашему решению, ТЗ молчит).
-//            Если target в subtree удаляемого — 400 (cascade-удалит target вместе с переведёнными).
+// reassign разрешён только для leaf-департаментов:
+// при наличии детей с CASCADE мы потеряли бы их сотрудников.
 func (s *DepartmentService) Delete(ctx context.Context, id int64, opts DeleteOpts) error {
 	switch opts.Mode {
 	case DeleteCascade:
@@ -263,8 +260,7 @@ func (s *DepartmentService) Delete(ctx context.Context, id int64, opts DeleteOpt
 
 func (s *DepartmentService) deleteCascade(ctx context.Context, id int64) error {
 	return s.txMgr.RunInTx(ctx, func(ctx context.Context) error {
-		// FOR UPDATE на удаляемом — блокирует новые INSERT employees с этим dept_id
-		// (FK acquires FOR KEY SHARE, conflicts with FOR UPDATE).
+		// FOR UPDATE блокирует параллельные INSERT employees с этим dept_id
 		if _, err := s.deptRepo.GetForUpdate(ctx, []int64{id}); err != nil {
 			return fmt.Errorf("service.Delete cascade: lock: %w", err)
 		}
@@ -281,15 +277,12 @@ func (s *DepartmentService) deleteReassign(ctx context.Context, id, targetID int
 	}
 
 	return s.txMgr.RunInTx(ctx, func(ctx context.Context) error {
-		// FOR UPDATE на обоих в порядке возрастания id — anti-deadlock.
-		// GetForUpdate сам дедуплицирует ids и сортирует.
 		if _, err := s.deptRepo.GetForUpdate(ctx, []int64{id, targetID}); err != nil {
 			return fmt.Errorf("service.Delete reassign: lock: %w", err)
 		}
 
-		// target не должен находиться в subtree(id) —
-		// иначе после reassign + DELETE id, target каскадно умрёт вместе
-		// со всеми только что переведёнными сотрудниками.
+		// target в поддереве удаляемого: после DELETE id CASCADE снесёт и target
+		// вместе со свежепереведёнными сотрудниками
 		isDesc, err := s.deptRepo.IsDescendant(ctx, id, targetID)
 		if err != nil {
 			return fmt.Errorf("service.Delete reassign: subtree check: %w", err)
@@ -298,8 +291,6 @@ func (s *DepartmentService) deleteReassign(ctx context.Context, id, targetID int
 			return fmt.Errorf("%w: reassign target %d is in subtree of %d", repository.ErrInvalidInput, targetID, id)
 		}
 
-		// По нашему решению (см. M3 spec): reassign разрешён только для leaf-департаментов.
-		// Если есть дети — 409, пусть юзер сам разрулит cascade или переместит детей.
 		hasChildren, err := s.deptRepo.HasChildren(ctx, id)
 		if err != nil {
 			return fmt.Errorf("service.Delete reassign: has children: %w", err)

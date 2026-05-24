@@ -8,11 +8,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// MaxBodyBytes — лимит на тело POST/PATCH-запросов.
-// 1 MiB более чем достаточно для любого осмысленного DTO в этом API.
-const MaxBodyBytes = 1 << 20
+const MaxBodyBytes = 1 << 20 // 1 MiB
 
-// Deps — внешние зависимости для NewRouter.
 type Deps struct {
 	DB         *gorm.DB
 	DeptSvc    *service.DepartmentService
@@ -20,13 +17,6 @@ type Deps struct {
 	Logger     *slog.Logger
 }
 
-// NewRouter собирает все маршруты + middleware chain и возвращает http.Handler.
-//
-// Цепочка middleware (от внешнего к внутреннему):
-//
-//	recover → logger → bodyLimit → mux
-//
-// recover снаружи всех, чтобы ловить panic из middleware тоже.
 func NewRouter(d Deps) http.Handler {
 	deptH := NewDepartmentHandler(d.DeptSvc)
 	empH := NewEmployeeHandler(d.EmployeSvc)
@@ -34,8 +24,8 @@ func NewRouter(d Deps) http.Handler {
 
 	mux := http.NewServeMux()
 
-	// {$} — anchor конца пути, иначе "POST /departments/" станет subtree-паттерном
-	// и будет ловить также "POST /departments/anything".
+	// {$} = конец пути. Без него "POST /departments/" становится subtree-паттерном
+	// и матчит также "POST /departments/anything"
 	mux.HandleFunc("POST /departments/{$}", deptH.Create)
 	mux.HandleFunc("GET /departments/{id}", deptH.Get)
 	mux.HandleFunc("PATCH /departments/{id}", deptH.Patch)
@@ -43,6 +33,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("POST /departments/{id}/employees/{$}", empH.Create)
 	mux.HandleFunc("GET /healthz", healthH.Handle)
 
+	// recover снаружи всех чтобы ловить panic и из middleware тоже
 	var h http.Handler = mux
 	h = bodyLimitMiddleware(MaxBodyBytes)(h)
 	h = loggerMiddleware(d.Logger)(h)

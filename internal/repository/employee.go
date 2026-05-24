@@ -8,20 +8,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// Employee — модель таблицы employees.
-// HiredAt — опциональное поле (по ТЗ), поэтому указатель.
 type Employee struct {
-	ID           int64      `gorm:"primaryKey;column:id"`
-	DepartmentID int64      `gorm:"column:department_id"`
-	FullName     string     `gorm:"column:full_name"`
-	Position     string     `gorm:"column:position"`
-	HiredAt      *time.Time `gorm:"column:hired_at"`
-	CreatedAt    time.Time  `gorm:"column:created_at;autoCreateTime"`
+	ID           int64
+	DepartmentID int64
+	FullName     string
+	Position     string
+	HiredAt      *time.Time
+	CreatedAt    time.Time
 }
 
-func (Employee) TableName() string {
-	return "employees"
-}
+func (Employee) TableName() string { return "employees" }
 
 type EmployeeRepository interface {
 	Create(ctx context.Context, e *Employee) error
@@ -38,10 +34,7 @@ func NewEmployeeRepository(db *gorm.DB) EmployeeRepository {
 	return &employeeRepo{db: db}
 }
 
-// employeeOrder — whitelist допустимых ORDER BY.
-// sortBy приходит от пользователя, в SQL передавать его напрямую = SQL injection.
-// Стабильность: тай-брейкер по id ASC чтобы порядок был детерминированным
-// при одинаковых created_at / full_name.
+// whitelist под ORDER BY чтоб не вкидывать user input в SQL
 func employeeOrder(sortBy string) string {
 	switch sortBy {
 	case "full_name":
@@ -63,10 +56,11 @@ func (r *employeeRepo) Create(ctx context.Context, e *Employee) error {
 
 func (r *employeeRepo) ListByDepartment(ctx context.Context, departmentID int64, sortBy string) ([]Employee, error) {
 	var res []Employee
-	if err := dbFromCtx(ctx, r.db).
+	err := dbFromCtx(ctx, r.db).
 		Where("department_id = ?", departmentID).
 		Order(employeeOrder(sortBy)).
-		Find(&res).Error; err != nil {
+		Find(&res).Error
+	if err != nil {
 		return nil, fmt.Errorf("repository.ListByDepartment: %w", err)
 	}
 	return res, nil
@@ -76,12 +70,12 @@ func (r *employeeRepo) ListByDepartmentIDs(ctx context.Context, departmentIDs []
 	if len(departmentIDs) == 0 {
 		return []Employee{}, nil
 	}
-
 	var res []Employee
-	if err := dbFromCtx(ctx, r.db).
+	err := dbFromCtx(ctx, r.db).
 		Where("department_id IN ?", departmentIDs).
 		Order(employeeOrder(sortBy)).
-		Find(&res).Error; err != nil {
+		Find(&res).Error
+	if err != nil {
 		return nil, fmt.Errorf("repository.ListByDepartmentIDs: %w", err)
 	}
 	return res, nil

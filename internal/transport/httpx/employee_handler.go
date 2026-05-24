@@ -15,7 +15,6 @@ func NewEmployeeHandler(svc *service.EmployeeService) *EmployeeHandler {
 	return &EmployeeHandler{svc: svc}
 }
 
-// POST /departments/{id}/employees/
 func (h *EmployeeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	deptID, err := parseIDParam(r, "id")
 	if err != nil {

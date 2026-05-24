@@ -19,7 +19,6 @@ func NewDepartmentHandler(svc *service.DepartmentService) *DepartmentHandler {
 	return &DepartmentHandler{svc: svc}
 }
 
-// POST /departments/
 func (h *DepartmentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req DepartmentCreateRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -35,12 +34,6 @@ func (h *DepartmentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, departmentToResponse(*d))
 }
 
-// GET /departments/{id}
-// Query params:
-//
-//	depth=int            (default 1, clamped 1..5)
-//	include_employees=bool (default true)
-//	employee_sort=created_at|full_name (default created_at)
 func (h *DepartmentHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
 	if err != nil {
@@ -49,6 +42,7 @@ func (h *DepartmentHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
+
 	depth := 1
 	if v := q.Get("depth"); v != "" {
 		d, err := strconv.Atoi(v)
@@ -83,7 +77,6 @@ func (h *DepartmentHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, treeToResponse(tree))
 }
 
-// PATCH /departments/{id}
 func (h *DepartmentHandler) Patch(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
 	if err != nil {
@@ -97,19 +90,21 @@ func (h *DepartmentHandler) Patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ParentID — value, не pointer. Передаём адрес чтобы service видел Set.
+	// ParentID - value (не pointer): передаём адрес чтобы service увидел Set
 	if err := h.svc.Update(r.Context(), id, req.Name, &req.ParentID); err != nil {
 		writeError(w, r, err)
 		return
 	}
-	writeNoContent(w)
+
+	// по ТЗ возвращаем обновлённое подразделение
+	d, err := h.svc.GetByID(r.Context(), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, departmentToResponse(*d))
 }
 
-// DELETE /departments/{id}
-// Query params:
-//
-//	mode=cascade|reassign                 (required)
-//	reassign_to_department_id=int         (required when mode=reassign)
 func (h *DepartmentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
 	if err != nil {
@@ -147,10 +142,6 @@ func (h *DepartmentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
-// ----------------------------------------------------------------------------
-// helpers
-// ----------------------------------------------------------------------------
-
 func parseIDParam(r *http.Request, key string) (int64, error) {
 	raw := r.PathValue(key)
 	id, err := strconv.ParseInt(raw, 10, 64)
@@ -160,14 +151,13 @@ func parseIDParam(r *http.Request, key string) (int64, error) {
 	return id, nil
 }
 
-// decodeJSON — строгий декодер: DisallowUnknownFields + ровно один JSON-объект.
+// строгий декодер: запрещает неизвестные поля и мусор после JSON-объекта
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return errors.New("invalid JSON body: " + err.Error())
 	}
-	// Защита от мусора после JSON-объекта (например {"a":1}{"b":2}).
 	if dec.More() {
 		return errors.New("invalid JSON body: extra data after object")
 	}

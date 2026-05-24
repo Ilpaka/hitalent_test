@@ -2,20 +2,15 @@ package repository
 
 import "encoding/json"
 
-// Nullable[T] различает три состояния поля в PATCH-запросе:
-//
-//   {"parent_id": 5}    → Set=true,  Value=*int64(5)   // обновить на значение
-//   {"parent_id": null} → Set=true,  Value=nil         // обнулить
-//   {}                  → Set=false, Value=nil         // не трогать
-//
-// Стандартный *T этого не различает: оба последних случая дают nil.
+// Различает три состояния поля в JSON: отсутствует, null, значение.
+// Нужно для PATCH: {"parent_id": null} и {} интерпретируются по-разному.
 type Nullable[T any] struct {
 	Set   bool
 	Value *T
 }
 
-// UnmarshalJSON вызывается ТОЛЬКО когда ключ присутствует в JSON.
-// Отсутствующий ключ оставит структуру в zero-value (Set=false), что нам и нужно.
+// UnmarshalJSON вызывается только если ключ есть в JSON,
+// поэтому при отсутствии поля Set остаётся false
 func (n *Nullable[T]) UnmarshalJSON(data []byte) error {
 	n.Set = true
 	if string(data) == "null" {
@@ -30,7 +25,6 @@ func (n *Nullable[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON для симметрии (на случай если будем когда-то сериализовать).
 func (n Nullable[T]) MarshalJSON() ([]byte, error) {
 	if !n.Set || n.Value == nil {
 		return []byte("null"), nil

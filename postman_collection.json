@@ -1,0 +1,1062 @@
+{
+  "info": {
+    "_postman_id": "0c8d0e9c-1f3e-4c2b-9b6e-1f1c4f3b1d3a",
+    "name": "HiTalent API",
+    "description": "End-to-end проверка API подразделений/сотрудников.\n\nКак запускать:\n1. docker compose up -d --build\n2. В Postman: правая панель -> Runner -> выбрать коллекцию -> Run\n\nКаждый запуск использует уникальный timestamp в названиях (чтобы не упереться в unique индексы), и в конце выполняется cascade-delete для очистки.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "ts", "value": "", "type": "string" },
+    { "key": "rootId", "value": "", "type": "string" },
+    { "key": "engId", "value": "", "type": "string" },
+    { "key": "backendId", "value": "", "type": "string" },
+    { "key": "frontendId", "value": "", "type": "string" },
+    { "key": "empId", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('ts')) {",
+          "  pm.collectionVariables.set('ts', Date.now().toString());",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00. Healthz",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('status=ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/healthz",
+          "host": ["{{baseUrl}}"],
+          "path": ["healthz"]
+        }
+      }
+    },
+
+    {
+      "name": "Setup",
+      "item": [
+        {
+          "name": "01. Create root (Company)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.expect(j.parent_id).to.be.null;",
+                  "pm.expect(j.name).to.eql('Company-' + pm.collectionVariables.get('ts'));",
+                  "pm.collectionVariables.set('rootId', j.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"  Company-{{ts}}  \"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "02. Create child (Engineering)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.expect(j.parent_id).to.eql(Number(pm.collectionVariables.get('rootId')));",
+                  "pm.collectionVariables.set('engId', j.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Engineering-{{ts}}\",\"parent_id\":{{rootId}}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "03. Create grandchild (Backend)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('backendId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Backend-{{ts}}\",\"parent_id\":{{engId}}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "04. Create sibling (Frontend)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('frontendId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Frontend-{{ts}}\",\"parent_id\":{{engId}}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Create errors",
+      "item": [
+        {
+          "name": "05. Duplicate root → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.expect(pm.response.json().error.code).to.eql('conflict');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Company-{{ts}}\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "06. Empty name → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.expect(pm.response.json().error.code).to.eql('invalid_input');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"   \"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "07. Nonexistent parent → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Orphan-{{ts}}\",\"parent_id\":99999999}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "08. Bad JSON → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{bad",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        },
+        {
+          "name": "09. Unknown field → 400 (DisallowUnknownFields)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"x\",\"secret\":42}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", ""]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Read",
+      "item": [
+        {
+          "name": "10. GET tree depth=3 with employees",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('root matches', () => pm.expect(j.department.id).to.eql(Number(pm.collectionVariables.get('rootId'))));",
+                  "pm.test('has 1 child (Engineering)', () => pm.expect(j.children).to.have.lengthOf(1));",
+                  "pm.test('Engineering has 2 children (Backend, Frontend)', () => pm.expect(j.children[0].children).to.have.lengthOf(2));",
+                  "pm.test('employees is array (not null) when include=true', () => pm.expect(j.employees).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}?depth=3&include_employees=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"],
+              "query": [
+                { "key": "depth", "value": "3" },
+                { "key": "include_employees", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "11. GET include_employees=false → employees null",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('employees is null', () => pm.expect(pm.response.json().employees).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}?include_employees=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"],
+              "query": [{ "key": "include_employees", "value": "false" }]
+            }
+          }
+        },
+        {
+          "name": "12. GET depth=100 (clamped to 5) → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}?depth=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"],
+              "query": [{ "key": "depth", "value": "100" }]
+            }
+          }
+        },
+        {
+          "name": "13. GET missing → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.expect(pm.response.json().error.code).to.eql('not_found');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/99999999",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "99999999"]
+            }
+          }
+        },
+        {
+          "name": "14. GET bad id (abc) → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/abc",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "abc"]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Update",
+      "item": [
+        {
+          "name": "15. PATCH rename → 200 + updated dept",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('name updated', () => pm.expect(pm.response.json().name).to.eql('R&D-' + pm.collectionVariables.get('ts')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"R&D-{{ts}}\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{engId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{engId}}"]
+            }
+          }
+        },
+        {
+          "name": "16. PATCH self-ref → 409 cycle",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.expect(pm.response.json().error.code).to.eql('cycle_detected');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"parent_id\":{{engId}}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{engId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{engId}}"]
+            }
+          }
+        },
+        {
+          "name": "17. PATCH move into own subtree → 409 cycle",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.expect(pm.response.json().error.code).to.eql('cycle_detected');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"parent_id\":{{backendId}}}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{engId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{engId}}"]
+            }
+          }
+        },
+        {
+          "name": "18. PATCH parent_id=null (Frontend → root) → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('parent_id is null in response', () => pm.expect(pm.response.json().parent_id).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"parent_id\":null}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{frontendId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{frontendId}}"]
+            }
+          }
+        },
+        {
+          "name": "19. Verify Frontend is root now",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().department.parent_id).to.be.null;"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{frontendId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{frontendId}}"]
+            }
+          }
+        },
+        {
+          "name": "20. PATCH empty body {} → 200 (no-op, current dept)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('id matches', () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get('engId'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{engId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{engId}}"]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Employees",
+      "item": [
+        {
+          "name": "21. POST employee with hired_at",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.expect(j.full_name).to.eql('Alice');",
+                  "pm.test('hired_at as YYYY-MM-DD', () => pm.expect(j.hired_at).to.eql('2024-01-15'));",
+                  "pm.collectionVariables.set('empId', j.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"  Alice  \",\"position\":\"  Engineer  \",\"hired_at\":\"2024-01-15\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}/employees/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}", "employees", ""]
+            }
+          }
+        },
+        {
+          "name": "22. POST employee without hired_at",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.expect(pm.response.json().hired_at).to.be.null;"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"Bob\",\"position\":\"Lead\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}/employees/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}", "employees", ""]
+            }
+          }
+        },
+        {
+          "name": "23. POST employee bad date → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"X\",\"position\":\"Y\",\"hired_at\":\"not-a-date\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}/employees/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}", "employees", ""]
+            }
+          }
+        },
+        {
+          "name": "24. POST employee in missing dept → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"Ghost\",\"position\":\"X\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/99999999/employees/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "99999999", "employees", ""]
+            }
+          }
+        },
+        {
+          "name": "25. POST employee empty full_name → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"full_name\":\"\",\"position\":\"X\"}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}/employees/",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}", "employees", ""]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Routing",
+      "item": [
+        {
+          "name": "26. PUT wrong method → 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 405', () => pm.response.to.have.status(405));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"]
+            }
+          }
+        },
+        {
+          "name": "27. GET unknown route → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/unknown",
+              "host": ["{{baseUrl}}"],
+              "path": ["unknown"]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Delete",
+      "item": [
+        {
+          "name": "28. DELETE reassign no target → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}?mode=reassign",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}"],
+              "query": [{ "key": "mode", "value": "reassign" }]
+            }
+          }
+        },
+        {
+          "name": "29. DELETE bad mode → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}?mode=garbage",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}"],
+              "query": [{ "key": "mode", "value": "garbage" }]
+            }
+          }
+        },
+        {
+          "name": "30. DELETE reassign with children → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.expect(pm.response.json().error.code).to.eql('conflict');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{engId}}?mode=reassign&reassign_to_department_id={{rootId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{engId}}"],
+              "query": [
+                { "key": "mode", "value": "reassign" },
+                { "key": "reassign_to_department_id", "value": "{{rootId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "31. DELETE reassign target=self → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}?mode=reassign&reassign_to_department_id={{backendId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}"],
+              "query": [
+                { "key": "mode", "value": "reassign" },
+                { "key": "reassign_to_department_id", "value": "{{backendId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "32. DELETE reassign happy (Backend → Eng) → 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}?mode=reassign&reassign_to_department_id={{engId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}"],
+              "query": [
+                { "key": "mode", "value": "reassign" },
+                { "key": "reassign_to_department_id", "value": "{{engId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "33. Verify Backend gone → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{backendId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{backendId}}"]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Cleanup",
+      "item": [
+        {
+          "name": "34. DELETE cascade root → 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}?mode=cascade",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"],
+              "query": [{ "key": "mode", "value": "cascade" }]
+            }
+          }
+        },
+        {
+          "name": "35. DELETE cascade Frontend (детачился раньше) → 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{frontendId}}?mode=cascade",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{frontendId}}"],
+              "query": [{ "key": "mode", "value": "cascade" }]
+            }
+          }
+        },
+        {
+          "name": "36. Verify root gone → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.collectionVariables.set('ts', '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/departments/{{rootId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments", "{{rootId}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

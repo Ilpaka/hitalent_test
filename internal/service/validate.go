@@ -13,7 +13,7 @@ const (
 	maxNameLen = 200
 )
 
-// validateName тримит пробелы и проверяет длину поля.
+// длина в рунах, не в байтах (под char_length в БД)
 func validateName(field, raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	n := utf8.RuneCountInString(trimmed)

@@ -1,4 +1,3 @@
-// Command api — HTTP-сервис подразделений/сотрудников.
 package main
 
 import (
@@ -51,7 +50,6 @@ func run() error {
 	}
 	defer closeDB(db, logger)
 
-	// Wiring: repo → service → transport.
 	deptRepo := repository.NewDepartmentRepository(db)
 	empRepo := repository.NewEmployeeRepository(db)
 	txMgr := repository.NewTxManager(db)
@@ -67,16 +65,14 @@ func run() error {
 	})
 
 	server := &http.Server{
-		Addr:    cfg.HTTPAddr,
-		Handler: router,
-		// ReadHeaderTimeout защищает от Slowloris-атак.
-		ReadHeaderTimeout: 5 * time.Second,
+		Addr:              cfg.HTTPAddr,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second, // против Slowloris
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// Контекст, отменяющийся на SIGINT/SIGTERM.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -127,9 +123,7 @@ func newLogger(level string) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
 }
 
-// openDB подключается к PostgreSQL через GORM.
-// LogLevel приложения мапится на GORM logger: debug → Info (видим все SQL),
-// иначе Warn (видим только медленные и ошибки).
+// LOG_LEVEL=debug включает SQL-логи GORM, иначе только медленные/ошибки
 func openDB(dsn, appLogLevel string) (*gorm.DB, error) {
 	gormLvl := gormlogger.Warn
 	if strings.ToLower(appLogLevel) == "debug" {

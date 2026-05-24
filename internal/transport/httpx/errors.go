@@ -10,9 +10,7 @@ import (
 	"github.com/ilpaka/hitalent/internal/repository"
 )
 
-// ErrorResponse — JSON-форма ошибки.
-//
-//	{"error": {"code": "...", "message": "..."}}
+// {"error": {"code": "...", "message": "..."}}
 type ErrorResponse struct {
 	Error ErrorDetail `json:"error"`
 }
@@ -22,7 +20,6 @@ type ErrorDetail struct {
 	Message string `json:"message"`
 }
 
-// HTTP-коды для кодов в JSON.
 const (
 	codeNotFound      = "not_found"
 	codeConflict      = "conflict"
@@ -32,13 +29,10 @@ const (
 	codeBadRequest    = "bad_request"
 )
 
-// writeError мапит доменную ошибку в HTTP-статус и пишет JSON-ответ.
-//
-// Для 5xx логируется детальная ошибка (с цепочкой через %w), но клиенту
-// отдаём только generic сообщение, чтобы не светить внутреннюю кухню.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code, msg := classify(err)
 
+	// 5xx логируем детально, клиенту светим только generic
 	if status >= 500 {
 		loggerFromCtx(r.Context()).Error("request failed",
 			slog.Int("status", status),
@@ -60,7 +54,7 @@ func classify(err error) (status int, code, msg string) {
 	case errors.Is(err, repository.ErrInvalidInput):
 		return http.StatusBadRequest, codeInvalidInput, err.Error()
 	case errors.Is(err, context.Canceled):
-		// клиент закрыл соединение — стандартный HTTP кода нет, 499 (nginx) — нестандарт
+		// 499 - nginx-style, в стандарте нет, но никто другой не подходит
 		return 499, codeBadRequest, "client closed request"
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, codeBadRequest, "request timeout"
@@ -69,7 +63,6 @@ func classify(err error) (status int, code, msg string) {
 	}
 }
 
-// writeJSON — единый helper для записи JSON-ответа.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -79,12 +72,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeNoContent — 204 без тела.
 func writeNoContent(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// badRequest — короткий хелпер для возврата 400 с произвольным сообщением.
 func badRequest(w http.ResponseWriter, msg string) {
 	writeJSON(w, http.StatusBadRequest, ErrorResponse{
 		Error: ErrorDetail{Code: codeBadRequest, Message: msg},

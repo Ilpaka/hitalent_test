@@ -31,15 +31,6 @@ type SubtreeNode struct {
 	Depth int `gorm:"column:depth"`
 }
 
-// Nullable[T] — обёртка для PATCH-полей, которые могут быть:
-//   - не указаны вообще       (Set: false)
-//   - явно равны null         (Set: true,  Value: nil)
-//   - явно равны значению     (Set: true,  Value: non-nil)
-type Nullable[T any] struct {
-	Set   bool
-	Value *T
-}
-
 // DepartmentRepository — контракт для работы с departments.
 type DepartmentRepository interface {
 	Create(ctx context.Context, d *Department) error

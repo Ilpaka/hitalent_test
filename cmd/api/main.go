@@ -1,9 +1,10 @@
+// Command api — HTTP-сервис подразделений/сотрудников.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,13 @@ import (
 	"time"
 
 	"github.com/ilpaka/hitalent/internal/config"
+	"github.com/ilpaka/hitalent/internal/repository"
+	"github.com/ilpaka/hitalent/internal/service"
+	"github.com/ilpaka/hitalent/internal/transport/httpx"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 func main() {
@@ -37,12 +45,30 @@ func run() error {
 		slog.Duration("shutdown_timeout", cfg.ShutdownTimeout),
 	)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz)
+	db, err := openDB(cfg.DBDsn, cfg.LogLevel)
+	if err != nil {
+		return fmt.Errorf("open db: %w", err)
+	}
+	defer closeDB(db, logger)
+
+	// Wiring: repo → service → transport.
+	deptRepo := repository.NewDepartmentRepository(db)
+	empRepo := repository.NewEmployeeRepository(db)
+	txMgr := repository.NewTxManager(db)
+
+	deptSvc := service.NewDepartmentService(deptRepo, empRepo, txMgr, logger)
+	empSvc := service.NewEmployeeService(deptRepo, empRepo, logger)
+
+	router := httpx.NewRouter(httpx.Deps{
+		DB:         db,
+		DeptSvc:    deptSvc,
+		EmployeSvc: empSvc,
+		Logger:     logger,
+	})
 
 	server := &http.Server{
 		Addr:    cfg.HTTPAddr,
-		Handler: mux,
+		Handler: router,
 		// ReadHeaderTimeout защищает от Slowloris-атак.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -50,11 +76,10 @@ func run() error {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// Контекст, который отменяется на SIGINT/SIGTERM.
+	// Контекст, отменяющийся на SIGINT/SIGTERM.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Канал для непредвиденных ошибок ListenAndServe (например, занят порт).
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("http server listening", slog.String("addr", cfg.HTTPAddr))
@@ -78,7 +103,7 @@ func run() error {
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		return err
+		return fmt.Errorf("shutdown: %w", err)
 	}
 
 	logger.Info("service stopped")
@@ -102,8 +127,26 @@ func newLogger(level string) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
 }
 
-func healthz(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+// openDB подключается к PostgreSQL через GORM.
+// LogLevel приложения мапится на GORM logger: debug → Info (видим все SQL),
+// иначе Warn (видим только медленные и ошибки).
+func openDB(dsn, appLogLevel string) (*gorm.DB, error) {
+	gormLvl := gormlogger.Warn
+	if strings.ToLower(appLogLevel) == "debug" {
+		gormLvl = gormlogger.Info
+	}
+	return gorm.Open(postgres.Open(dsn), &gorm.Config{
+		Logger: gormlogger.Default.LogMode(gormLvl),
+	})
+}
+
+func closeDB(db *gorm.DB, logger *slog.Logger) {
+	sqlDB, err := db.DB()
+	if err != nil {
+		logger.Warn("cannot get *sql.DB for close", slog.String("err", err.Error()))
+		return
+	}
+	if err := sqlDB.Close(); err != nil {
+		logger.Warn("db close failed", slog.String("err", err.Error()))
+	}
 }
